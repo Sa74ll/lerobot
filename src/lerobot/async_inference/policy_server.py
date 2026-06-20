@@ -145,6 +145,7 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
         self.policy_type = policy_specs.policy_type  # act, pi0, etc.
         self.lerobot_features = policy_specs.lerobot_features
         self.actions_per_chunk = policy_specs.actions_per_chunk
+        self.rename_map = policy_specs.rename_map
 
         policy_class = get_policy_class(self.policy_type)
 
@@ -343,6 +344,7 @@ class PolicyServer(services_pb2_grpc.AsyncInferenceServicer):
             observation_t.get_observation(),
             self.lerobot_features,
             self.policy_image_features,
+            self.rename_map,
         )
         prepare_time = time.perf_counter() - start_prepare
 

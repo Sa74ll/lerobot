@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LeRobot — Recording, Annotation, Cleaning &amp; Replay (Deep Dive)</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b22; --panel2:#1c2230; --ink:#e6edf3; --muted:#9aa7b4;
+    --accent:#ffb454; --accent2:#7ee787; --blue:#79c0ff; --pink:#ff7b9c; --line:#2b3340;
+    --code:#0b0f14;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+  .wrap{display:grid;grid-template-columns:280px 1fr;max-width:1280px;margin:0 auto;}
+  /* sidebar TOC */
+  nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:24px 18px;
+    border-right:1px solid var(--line);background:var(--panel);}
+  nav h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:18px 0 8px}
+  nav a{display:block;color:var(--ink);text-decoration:none;font-size:14px;padding:4px 8px;border-radius:6px;}
+  nav a:hover{background:var(--panel2);color:var(--accent)}
+  nav .lead{font-weight:700;color:var(--accent);font-size:16px;margin-bottom:2px}
+  main{padding:36px 48px;min-width:0}
+  h1{font-size:30px;line-height:1.2;margin:0 0 6px}
+  h1 .sub{display:block;font-size:15px;color:var(--muted);font-weight:400;margin-top:8px}
+  h2{font-size:23px;margin:46px 0 12px;padding-bottom:8px;border-bottom:2px solid var(--line);color:#fff}
+  h3{font-size:18px;margin:28px 0 8px;color:var(--accent2)}
+  h4{font-size:15px;margin:18px 0 6px;color:var(--blue)}
+  p{margin:10px 0}
+  code{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;
+    background:#21262d;color:#ffd9a3;padding:1.5px 6px;border-radius:5px}
+  pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:16px 18px;
+    overflow:auto;font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.55}
+  pre code{background:none;color:#d6e2ee;padding:0}
+  .tok-c{color:#6e7d8c}      /* comment */
+  .tok-f{color:var(--accent)}/* flag    */
+  .tok-s{color:var(--accent2)}/* string */
+  .tok-k{color:var(--pink)}  /* keyword */
+  table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px}
+  th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);color:#fff;font-weight:600}
+  tr:nth-child(even) td{background:#12161d}
+  .pill{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;
+    text-transform:uppercase;letter-spacing:.04em}
+  .pill.green{background:#1c3b24;color:#7ee787}
+  .pill.blue{background:#16324d;color:#79c0ff}
+  .pill.gray{background:#272d36;color:#9aa7b4}
+  .pill.orange{background:#43320f;color:#ffb454}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:16px 0}
+  .note{border-left:4px solid var(--blue);background:#10202e;padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0}
+  .warn{border-left:4px solid var(--accent);background:#2a2210;padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0}
+  .tip{border-left:4px solid var(--accent2);background:#10241a;padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0}
+  .muted{color:var(--muted)}
+  .kbd{display:inline-block;border:1px solid #3a4250;border-bottom-width:3px;border-radius:6px;
+    background:#222a35;padding:2px 9px;font-size:13px;font-weight:600;color:#fff;margin:0 2px}
+  .flow{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:18px;
+    font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:13px;line-height:1.5;white-space:pre;overflow:auto;color:#cfe}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:1000px){.wrap{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}nav{position:static;height:auto;border-right:none;border-bottom:1px solid var(--line)}main{padding:24px}}
+  a.ext{color:var(--blue)}
+  .step{counter-increment:step;position:relative;padding-left:42px;margin:18px 0}
+  .step::before{content:counter(step);position:absolute;left:0;top:-2px;width:28px;height:28px;border-radius:50%;
+    background:var(--accent);color:#1a1300;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:14px}
+  ol.steps{counter-reset:step;list-style:none;padding:0}
+  hr{border:none;border-top:1px solid var(--line);margin:40px 0}
+  .footer{color:var(--muted);font-size:13px;margin-top:40px;border-top:1px solid var(--line);padding-top:16px}
+  @media print{nav{display:none}.wrap{grid-template-columns:1fr;max-width:none}main{padding:0}body{background:#fff;color:#111}
+    pre,.flow{background:#f6f8fa;color:#111;border-color:#ccc}code{background:#eee;color:#a4500a}
+    h2{border-color:#999}th{background:#eee;color:#111}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <div class="lead">LeRobot Record</div>
+  <div class="muted" style="font-size:12px">Deep dive · v3 dataset era</div>
+  <h2>Contents</h2>
+  <a href="#tldr">0 · TL;DR</a>
+  <a href="#lifecycle">1 · Where record fits</a>
+  <a href="#tools">2 · record vs replay vs rollout vs edit</a>
+  <a href="#what">3 · What lerobot-record does</a>
+  <a href="#command">4 · The command (annotated)</a>
+  <a href="#help">5 · Full flag reference (--help)</a>
+  <a href="#walk">6 · Low-level walkthrough</a>
+  <a href="#loop">7 · The record_loop (data flow)</a>
+  <a href="#keys">8 · Keyboard controls</a>
+  <a href="#disk">9 · The dataset on disk</a>
+  <a href="#annotate">10 · Annotation (tasks/labels)</a>
+  <a href="#clean">11 · Cleaning &amp; editing</a>
+  <a href="#replay">12 · Replay</a>
+  <a href="#viz">13 · Visualize</a>
+  <a href="#more">14 · "More more more": rollout</a>
+  <a href="#tips">15 · Tips for good data</a>
+  <a href="#cheat">16 · Cheat sheet</a>
+</nav>
+
+<main>
+<h1>LeRobot — Recording, Annotation, Cleaning &amp; Replay
+<span class="sub">A low-to-high-level walkthrough of <code>lerobot-record</code> and the surrounding data-lifecycle tools (<code>lerobot-replay</code>, <code>lerobot-edit-dataset</code>, <code>lerobot-rollout</code>). Built from the source at <code>src/lerobot/scripts/</code> and verified against live <code>--help</code> output.</span></h1>
+
+<div class="note">
+<strong>How to read this.</strong> Sections 1–5 are the <em>high level</em> (what the tool is, the command, every flag). Sections 6–9 are the <em>low level</em> (the actual code path, frame by frame). Sections 10–14 cover the things you asked about that go <em>beyond plain recording</em>: annotation, cleaning, replay, and the new policy-rollout recording modes.
+</div>
+
+<div class="tip">
+<strong>The flag reference in §5 is the real, captured output.</strong> It was produced by running the CLIs inside your conda <code>lerobot</code> env (lerobot 0.5.2, Python 3.12.13) on 2026-06-18, e.g.
+<code>python -m lerobot.scripts.lerobot_record --help</code>. The complete raw dumps are saved next to this file as <code>lerobot-record--help.txt</code>, <code>lerobot-replay--help.txt</code>, <code>lerobot-edit-dataset--help.txt</code>, and <code>lerobot-rollout--help.txt</code>.
+</div>
+
+<!-- ============================================================= -->
+<h2 id="tldr">0 · TL;DR</h2>
+<div class="card">
+<p><code>lerobot-record</code> is a <strong>pure teleoperation data-collection tool</strong>. You drive the robot with a leader arm / keyboard; it captures synchronized <em>camera frames + robot states + the actions you send</em> into a <strong>LeRobotDataset</strong> (videos + parquet + metadata), and (by default) uploads it to the Hugging Face Hub. <strong>No policy/AI runs during record</strong> — for running a trained policy you use <code>lerobot-rollout</code>.</p>
+<p>Around it sit three companions: <strong><code>lerobot-replay</code></strong> (re-play recorded actions back on the robot), <strong><code>lerobot-edit-dataset</code></strong> (clean/annotate: delete bad episodes, merge, split, relabel tasks, re-encode), and <strong><code>lerobot-rollout</code></strong> (run a policy with optional recording in modes like <em>sentry / highlight / dagger / episodic</em> — the "more more more" you heard about).</p>
+</div>
+
+<!-- ============================================================= -->
+<h2 id="lifecycle">1 · Where <code>record</code> fits in the workflow</h2>
+<p>The whole point of recording is to feed training. Here is the end-to-end data lifecycle:</p>
+<div class="flow">  ┌─────────────┐   teleop    ┌──────────────┐   inspect   ┌──────────────┐
+  │  CALIBRATE  │────────────▶│    RECORD    │────────────▶│  VISUALIZE   │
+  │ (find_port, │   you drive │ lerobot-     │  watch what │ dataset-viz /│
+  │  calibrate) │   the robot │ record       │ you captured │  HF Space    │
+  └─────────────┘             └──────┬───────┘             └──────────────┘
+                                     │
+                  ┌──────────────────┼───────────────────┐
+                  ▼                  ▼                     ▼
+         ┌────────────────┐  ┌───────────────┐    ┌─────────────────┐
+         │   REPLAY       │  │  CLEAN/EDIT   │    │   ANNOTATE      │
+         │ lerobot-replay │  │ edit-dataset  │    │ tasks / labels  │
+         │ (sanity check) │  │ delete/merge/ │    │ (single_task,   │
+         │                │  │ split/reencode│    │  modify_tasks)  │
+         └────────────────┘  └───────┬───────┘    └─────────────────┘
+                                     ▼
+                              ┌──────────────┐   deploy    ┌──────────────┐
+                              │    TRAIN     │────────────▶│   ROLLOUT    │
+                              │ lerobot-train│  trained    │ lerobot-     │
+                              │ (ACT, Pi0,   │  policy     │ rollout      │
+                              │  SmolVLA…)   │             │ (+ re-record)│
+                              └──────────────┘             └──────────────┘</div>
+<p class="muted">Record produces the raw material; clean/annotate/replay improve and verify it; train consumes it; rollout deploys the result — and can itself record new data to close the loop.</p>
+
+<!-- ============================================================= -->
+<h2 id="tools">2 · <code>record</code> vs <code>replay</code> vs <code>rollout</code> vs <code>edit</code></h2>
+<table>
+<tr><th>Tool</th><th>What drives the robot</th><th>Writes a dataset?</th><th>Use it when…</th></tr>
+<tr><td><code>lerobot-record</code></td><td><span class="pill green">Human</span> via teleoperator</td><td>Yes (creates / resumes)</td><td>Collecting training data by hand.</td></tr>
+<tr><td><code>lerobot-replay</code></td><td><span class="pill gray">Recorded actions</span> from a dataset</td><td>No (reads only)</td><td>Sanity-checking repeatability / transfer.</td></tr>
+<tr><td><code>lerobot-rollout</code></td><td><span class="pill blue">A trained policy</span> (+ optional human)</td><td>Optional (per strategy)</td><td>Deploying/evaluating a policy; HIL data collection.</td></tr>
+<tr><td><code>lerobot-edit-dataset</code></td><td>—</td><td>Yes (transforms existing)</td><td>Cleaning/relabeling/merging after recording.</td></tr>
+</table>
+<div class="note">A hard rule baked into the code: <code>lerobot-record</code> <strong>refuses</strong> dataset names beginning with <code>eval_</code> and <strong>requires</strong> a teleoperator. Policy-driven eval datasets are the job of <code>lerobot-rollout</code>. (See <code>RecordConfig.__post_init__</code> and the <code>eval_</code> check in <code>record()</code>.)</div>
+
+<!-- ============================================================= -->
+<h2 id="what">3 · What <code>lerobot-record</code> actually does (high level)</h2>
+<p>File: <code>src/lerobot/scripts/lerobot_record.py</code>. In one breath:</p>
+<ol class="steps">
+<li class="step">Builds the <strong>robot</strong> (follower) and <strong>teleoperator</strong> (leader / keyboard) from your CLI config.</li>
+<li class="step">Figures out the <strong>dataset schema</strong> (which observation + action columns, which cameras → video) by running the robot's feature spec through the processor pipelines.</li>
+<li class="step"><strong>Creates</strong> a fresh <code>LeRobotDataset</code> (or <strong>resumes</strong> an existing one with <code>--resume=true</code>).</li>
+<li class="step">Connects hardware, starts a <strong>keyboard listener</strong>, and enters the episode loop.</li>
+<li class="step">For each episode: runs <code>record_loop()</code> at a fixed <strong>FPS</strong>, reading observations + your teleop actions and writing one dataset frame per tick.</li>
+<li class="step">Inserts a <strong>reset phase</strong> between episodes (time to rearrange the scene), then <code>save_episode()</code>.</li>
+<li class="step">On exit: <strong>finalizes</strong> (encodes any remaining video), disconnects, and (by default) <strong>pushes to the Hub</strong>.</li>
+</ol>
+
+<!-- ============================================================= -->
+<h2 id="command">4 · The command, annotated</h2>
+<p>This is the canonical example from the script's own docstring (SO-100/101 arm + one laptop camera). Each line is explained on the right.</p>
+<pre><code><span class="tok-k">lerobot-record</span> \
+  <span class="tok-f">--robot.type</span>=<span class="tok-s">so100_follower</span>          <span class="tok-c"># which follower robot</span>
+  <span class="tok-f">--robot.port</span>=<span class="tok-s">/dev/tty.usbmodem...1541</span> <span class="tok-c"># serial port of the follower</span>
+  <span class="tok-f">--robot.id</span>=<span class="tok-s">black</span>                    <span class="tok-c"># calibration profile name (reuse it everywhere!)</span>
+  <span class="tok-f">--robot.cameras</span>=<span class="tok-s">"{laptop: {type: opencv, index_or_path: 0, width: 640, height: 480, fps: 30}}"</span>
+  <span class="tok-f">--teleop.type</span>=<span class="tok-s">so100_leader</span>           <span class="tok-c"># which leader arm drives it</span>
+  <span class="tok-f">--teleop.port</span>=<span class="tok-s">/dev/tty.usbmodem...1551</span><span class="tok-c"># serial port of the leader</span>
+  <span class="tok-f">--teleop.id</span>=<span class="tok-s">blue</span>
+  <span class="tok-f">--dataset.repo_id</span>=<span class="tok-s">&lt;user&gt;/&lt;dataset&gt;</span>   <span class="tok-c"># HF id; a timestamp is auto-appended</span>
+  <span class="tok-f">--dataset.num_episodes</span>=<span class="tok-s">5</span>            <span class="tok-c"># how many episodes to record</span>
+  <span class="tok-f">--dataset.single_task</span>=<span class="tok-s">"Grab the cube"</span> <span class="tok-c"># the language label for every frame</span>
+  <span class="tok-f">--dataset.streaming_encoding</span>=<span class="tok-s">true</span>     <span class="tok-c"># encode video live (near-instant saves)</span>
+  <span class="tok-f">--dataset.encoder_threads</span>=<span class="tok-s">2</span>
+  <span class="tok-f">--display_data</span>=<span class="tok-s">true</span>                   <span class="tok-c"># live camera + signal view in Rerun</span></code></pre>
+<div class="tip"><strong>The <code>id</code> matters.</strong> The <code>--robot.id</code> / <code>--teleop.id</code> names the calibration file on disk. Use the <em>same</em> id when calibrating, teleoperating, recording, and evaluating the same physical setup — otherwise calibration won't be found.</div>
+
+<!-- ============================================================= -->
+<h2 id="help">5 · Full flag reference (real <code>--help</code> output)</h2>
+<p>The CLI is generated by <strong>draccus</strong> from dataclasses. Everything below is <strong>verbatim</strong> from <code>python -m lerobot.scripts.lerobot_record --help</code> run in your conda <code>lerobot</code> env. The full 1217-line dump (every per-robot motor flag) is in <code>~/Desktop/lerobot-record--help.txt</code>; the sections that matter are shown here.</p>
+
+<h3>5.1 The choices: which robots &amp; teleops exist</h3>
+<pre><code>--robot.type {openarm_follower,bi_openarm_follower,rebot_b601_follower,
+              bi_rebot_b601_follower,so100_follower,so101_follower,
+              bi_so_follower,earthrover_mini_plus,hope_jr_hand,hope_jr_arm,
+              koch_follower,omx_follower,reachy2,unitree_g1}
+
+--teleop.type {openarm_leader,bi_openarm_leader,rebot_102_leader,
+               bi_rebot_102_leader,so100_leader,so101_leader,bi_so_leader,
+               homunculus_glove,homunculus_arm,koch_leader,omx_leader,
+               openarm_mini,reachy2_teleoperator,unitree_g1,
+               keyboard,keyboard_ee,keyboard_rover}</code></pre>
+<p class="muted">Cameras (from the imports): <code>opencv</code>, <code>realsense</code>, <code>reachy2</code>, <code>zmq</code>. Note: there's a special LeKiwi multi-teleop path inside <code>record_loop</code> (arm + keyboard base), but <code>lekiwi</code> is not a registered <code>--robot.type</code> in this build.</p>
+
+<h3>5.2 Top-level — <code>RecordConfig</code> <span class="muted">(verbatim)</span></h3>
+<pre><code>RecordConfig:
+  --display_data bool   Display all cameras on screen (default: False)
+  --display_ip [str]    Display data on a remote Rerun server (default: None)
+  --display_port [int]  Port of the remote Rerun server (default: None)
+  --display_compressed_images bool
+                        Whether to display compressed images in Rerun
+                        (default: False)
+  --play_sounds bool    Use vocal synthesis to read events. (default: True)
+  --resume bool         Resume recording on an existing dataset. (default:
+                        False)</code></pre>
+<p class="muted">Plus the three required groups: <code>--robot.*</code>, <code>--dataset.*</code>, <code>--teleop.*</code> (teleop is technically <code>Optional</code> in the parser but the code raises if it's missing).</p>
+
+<h3>5.3 <code>--dataset.*</code> — <code>DatasetRecordConfig</code> <span class="muted">(verbatim)</span></h3>
+<pre><code>DatasetRecordConfig ['dataset']:
+  --dataset.repo_id str          Dataset id, '{hf_username}/{dataset_name}'  (default: )
+  --dataset.single_task str      Short, accurate task description            (default: )
+  --dataset.root [str|Path]      Storage dir; None -> $HF_LEROBOT_HOME/repo_id (default: None)
+  --dataset.fps int              Frames per second                          (default: 30)
+  --dataset.episode_time_s int|float   Seconds of recording per episode     (default: 60)
+  --dataset.reset_time_s  int|float   Seconds to reset env between episodes  (default: 60)
+  --dataset.num_episodes int     Number of episodes to record               (default: 50)
+  --dataset.video bool           Encode frames into video                    (default: True)
+  --dataset.push_to_hub bool     Upload to the Hugging Face hub              (default: True)
+  --dataset.private [bool]       Upload as private (None = org default)      (default: None)
+  --dataset.tags [List]          Tags for the hub dataset card              (default: None)
+  --dataset.num_image_writer_processes int        PNG-writer subprocesses    (default: 0)
+  --dataset.num_image_writer_threads_per_camera int   PNG threads / camera   (default: 4)
+  --dataset.video_encoding_batch_size int   Episodes per batch-encode        (default: 1)
+  --dataset.streaming_encoding bool   Encode live (near-instant saves)       (default: False)
+  --dataset.encoder_queue_maxsize int   Per-camera frame buffer (~1s @30fps) (default: 30)
+  --dataset.encoder_threads [int]   Threads per encoder; None = codec default (default: None)
+  --dataset.camera_encoder.*    Video codec knobs (see 5.4)</code></pre>
+<div class="note"><strong>From the live help, two important behaviors:</strong> the <code>repo_id</code> gets a <code>_YYYYMMDD_HHMMSS</code> stamp appended at creation; and <code>--dataset.root</code> is <strong>required when resuming</strong>, where <code>num_episodes</code> means the number of <em>additional</em> episodes.</div>
+
+<h3>5.4 <code>--dataset.camera_encoder.*</code> — <code>VideoEncoderConfig</code> <span class="muted">(verbatim)</span></h3>
+<pre><code>VideoEncoderConfig ['dataset.camera_encoder']:
+  --dataset.camera_encoder.vcodec str           # h264, hevc, libsvtav1, auto
+  --dataset.camera_encoder.pix_fmt str          # e.g. yuv420p (max compatibility)
+  --dataset.camera_encoder.g [int]              # GOP size (keyframe interval)
+  --dataset.camera_encoder.crf [int|float]      # quality (lower = better, bigger)
+  --dataset.camera_encoder.preset [int|str]     # speed/quality preset
+  --dataset.camera_encoder.fast_decode int      # fast-decode tuning
+  --dataset.camera_encoder.video_backend str    # only "pyav" supported
+  --dataset.camera_encoder.extra_options Dict   # e.g. {"tune":"film","profile:v":"high","bf":2}</code></pre>
+<div class="note">See <a class="ext" href="https://huggingface.co/docs/lerobot/video_encoding_parameters">video_encoding_parameters</a> and <a class="ext" href="https://huggingface.co/docs/lerobot/streaming_video_encoding">streaming_video_encoding</a> for the full list and trade-offs.</div>
+
+<h3>5.5 Hardware sub-flags are polymorphic</h3>
+<p>Once you pick <code>--robot.type=X</code>, draccus exposes that robot's specific flags. Single-arm robots take <code>--robot.port</code>; bimanual robots take <code>--robot.left_arm_config.port</code> / <code>--robot.right_arm_config.port</code>. Two real examples:</p>
+<div class="grid2">
+<div>
+<h4>SO-100/101 follower <span class="muted">(verbatim)</span></h4>
+<pre><code>SOFollowerRobotConfig ['robot']:
+  --robot.port str
+  --robot.disable_torque_on_disconnect bool
+  --robot.max_relative_target [float|Dict]
+  --robot.cameras Dict
+  --robot.use_degrees bool
+  --robot.id [str]
+  --robot.calibration_dir [Path]</code></pre>
+</div>
+<div>
+<h4>Unitree G1 <span class="muted">(verbatim — your robot)</span></h4>
+<pre><code>UnitreeG1Config ['robot']:
+  --robot.id [str]
+  --robot.calibration_dir [Path]
+  --robot.kp List / --robot.kd List
+  --robot.default_positions List   # 29 joints
+  --robot.control_dt float         # 0.004 (250Hz)
+  --robot.is_simulation bool       # default: True (mujoco)
+  --robot.robot_ip str             # default: 192.168.123.164
+  --robot.cameras Dict             # ZMQ remote cameras
+  --robot.gravity_compensation bool
+  --robot.controller [str]         # e.g. GrootLocomotionController</code></pre>
+</div>
+</div>
+<div class="warn"><strong>G1 note:</strong> <code>--robot.is_simulation</code> defaults to <code>True</code> — set <code>--robot.is_simulation=false</code> and a real <code>--robot.robot_ip</code> to record on the physical robot. The <code>--robot.controller</code> flag selects the lower-body locomotion controller (e.g. <code>GrootLocomotionController</code>).</div>
+<div class="tip">Don't know your serial port or camera index? Use the helpers: <code>python -m lerobot.scripts.lerobot_find_port</code>, <code>...lerobot_find_cameras</code>, then <code>...lerobot_calibrate</code>.</div>
+
+<!-- ============================================================= -->
+<h2 id="walk">6 · Low-level walkthrough of <code>record()</code></h2>
+<p>This is the actual control flow of the <code>@parser.wrap() def record(...)</code> function (lines ~349–520).</p>
+<ol class="steps">
+<li class="step"><strong>Init &amp; logging.</strong> <code>init_logging()</code>, pretty-print the full config. If <code>display_data</code>, start a Rerun session (<code>init_rerun</code>).</li>
+<li class="step"><strong>Build hardware objects.</strong> <code>make_robot_from_config(cfg.robot)</code> and <code>make_teleoperator_from_config(cfg.teleop)</code>. (Nothing is connected yet.)</li>
+<li class="step"><strong>Processors.</strong> If the caller didn't pass custom pipelines, fall back to <code>make_default_processors()</code> → three identity pipelines: <code>teleop_action_processor</code>, <code>robot_action_processor</code>, <code>robot_observation_processor</code>. (These are the hooks where you could remap/normalize/clip signals.)</li>
+<li class="step"><strong>Compute dataset features.</strong> <code>aggregate_pipeline_dataset_features(...)</code> runs the robot's <code>action_features</code> and <code>observation_features</code> through the pipelines to derive the exact dataset columns (and which become video). This guarantees the dataset schema matches what will actually be written.</li>
+<li class="step"><strong>Create or resume.</strong>
+  <ul>
+   <li><code>--resume=true</code> → <code>LeRobotDataset.resume(...)</code> + <code>sanity_check_dataset_robot_compatibility(...)</code> (the new robot must match the existing schema/fps).</li>
+   <li>else → reject <code>eval_</code> names, <code>stamp_repo_id()</code> (append timestamp), then <code>LeRobotDataset.create(...)</code> with all the encoder/image-writer settings.</li>
+  </ul>
+</li>
+<li class="step"><strong>Connect.</strong> <code>robot.connect()</code>, <code>teleop.connect()</code>, then <code>init_keyboard_listener()</code> → returns <code>(listener, events)</code> where <code>events</code> is the shared dict of flags toggled by key presses.</li>
+<li class="step"><strong>Episode loop</strong> inside <code>with VideoEncodingManager(dataset):</code> (this context manager owns the background encoder and flushes it on exit). While <code>recorded_episodes &lt; num_episodes</code> and not <code>stop_recording</code>:
+  <ul>
+    <li>Say "Recording episode N"; run <code>record_loop(... control_time_s=episode_time_s, dataset=dataset)</code>.</li>
+    <li>If not the last episode (or a re-record was requested): say "Reset the environment" and run a second <code>record_loop(... control_time_s=reset_time_s)</code> <strong>with no dataset</strong> — robot still moves, nothing is saved.</li>
+    <li>If <code>rerecord_episode</code> was set (<span class="kbd">←</span>): <code>dataset.clear_episode_buffer()</code> and <code>continue</code> (discard, redo).</li>
+    <li>Otherwise <code>dataset.save_episode()</code> and increment the counter.</li>
+  </ul>
+</li>
+<li class="step"><strong>Finally block</strong> (always runs): say "Stop recording"; <code>dataset.finalize()</code> (flush/encode remaining video); disconnect robot &amp; teleop; stop the keyboard listener; if <code>push_to_hub</code> and at least one episode saved → <code>dataset.push_to_hub(tags, private)</code>; say "Exiting". Returns the <code>LeRobotDataset</code>.</li>
+</ol>
+
+<!-- ============================================================= -->
+<h2 id="loop">7 · The <code>record_loop()</code> — what happens every frame</h2>
+<p>This is the heart. It runs at <code>fps</code> Hz for <code>control_time_s</code> seconds. The script even ships this diagram in its source:</p>
+<div class="flow">       [ Robot ]
+           │
+   robot.get_observation()  ──▶  raw_obs
+           │
+   robot_observation_processor  ──▶  processed_obs
+           │
+       [ Teleoperator ]
+           │  teleop.get_action()  ──▶  raw_action
+           │          │
+           │   teleop_action_processor
+           │          │
+           '──▶ processed_teleop_action  (this is what gets SAVED as the action)
+                              │
+                  robot_action_processor  ──▶  robot_action_to_send
+                              │
+                    robot.send_action()        (robot physically moves)
+                              │
+                     dataset.add_frame()        (save obs + action + task)
+                              │
+                   Rerun log  /  precise_sleep  (keep the loop at target fps)</div>
+
+<h4>Per-tick, in code (lines ~273–346):</h4>
+<ol class="steps">
+<li class="step"><strong>Honor early-exit.</strong> If <code>events["exit_early"]</code> (a <span class="kbd">→</span>/<span class="kbd">←</span>/<span class="kbd">Esc</span> press), reset it and break out of this episode.</li>
+<li class="step"><strong>Observe.</strong> <code>obs = robot.get_observation()</code> → through <code>robot_observation_processor</code> → if recording, <code>build_dataset_frame(..., prefix="observation")</code>.</li>
+<li class="step"><strong>Act (teleop).</strong> <code>act = teleop.get_action()</code>. For Unitree G1 it also sends haptic <code>teleop.send_feedback(obs)</code>. The action goes through <code>teleop_action_processor((act, obs))</code> → that processed value (<code>action_values</code>) is what's stored. Then <code>robot_action_processor</code> produces <code>robot_action_to_send</code>.
+   <div class="muted">(LeKiwi special-case: a list of [arm leader + keyboard] is merged into one action — arm joints + a base-velocity command.)</div>
+</li>
+<li class="step"><strong>Send.</strong> <code>robot.send_action(robot_action_to_send)</code> — the robot physically moves. (Action may be clipped by <code>max_relative_target</code> for safety; a TODO notes the sent value isn't yet what's saved.)</li>
+<li class="step"><strong>Save the frame.</strong> If recording: <code>build_dataset_frame(..., prefix="action")</code>, then <code>frame = {**observation_frame, **action_frame, "task": single_task}</code> → <code>dataset.add_frame(frame)</code>.</li>
+<li class="step"><strong>Visualize.</strong> If <code>display_data</code>: <code>log_rerun_data(observation, action)</code>.</li>
+<li class="step"><strong>Pace.</strong> Compute how long the tick took; <code>precise_sleep(1/fps − dt)</code>. If it ran slower than target fps, it <strong>warns</strong> ("frames might be dropped" — camera fps, CPU starvation, etc.). Update <code>timestamp</code>; loop.</li>
+</ol>
+<div class="note"><strong>Key insight:</strong> the <em>saved action</em> is the post-<code>teleop_action_processor</code> value, while the <em>action sent to the robot</em> is the post-<code>robot_action_processor</code> value. With default identity processors they're the same, but those two hooks are where calibration/normalization/clipping would live.</div>
+
+<!-- ============================================================= -->
+<h2 id="keys">8 · Keyboard controls during recording</h2>
+<p>Set up by <code>init_keyboard_listener()</code> (in <code>src/lerobot/common/control_utils.py</code>). They flip flags in the shared <code>events</code> dict that the loop checks.</p>
+<table>
+<tr><th>Key</th><th>Event flag(s)</th><th>Effect</th></tr>
+<tr><td><span class="kbd">→</span> Right arrow</td><td><code>exit_early</code></td><td>End the current episode (or reset phase) <em>now</em> and move on.</td></tr>
+<tr><td><span class="kbd">←</span> Left arrow</td><td><code>rerecord_episode</code> + <code>exit_early</code></td><td>Cancel &amp; <strong>re-record</strong> this episode — its buffer is cleared.</td></tr>
+<tr><td><span class="kbd">Esc</span> Escape</td><td><code>stop_recording</code> + <code>exit_early</code></td><td>Stop the whole session, encode videos, upload.</td></tr>
+</table>
+<div class="warn"><strong>Headless / Linux gotcha:</strong> in a headless environment the listener is disabled (a warning prints) — no on-screen view, no key control. On Linux, if the keys do nothing, set the <code>$DISPLAY</code> env var (pynput limitation).</div>
+
+<!-- ============================================================= -->
+<h2 id="disk">9 · The dataset on disk (LeRobotDataset)</h2>
+<p>By default everything lands in <code>~/.cache/huggingface/lerobot/{repo_id}/</code> (a.k.a. <code>$HF_LEROBOT_HOME</code>). The v3 layout has three parts:</p>
+<table>
+<tr><th>Folder</th><th>Holds</th></tr>
+<tr><td><code>meta/</code></td><td><code>info.json</code> (fps, robot type, feature schema, totals), task labels, per-episode index, and dataset <strong>statistics</strong> (used to normalize during training).</td></tr>
+<tr><td><code>data/</code></td><td>Parquet files: the low-dimensional, per-frame signals — robot state, the saved action, timestamps, episode/frame indices, and the <code>task</code> label.</td></tr>
+<tr><td><code>videos/</code></td><td>MP4 files, one stream per camera (when <code>--dataset.video=true</code>). Frames are referenced by timestamp from the parquet rows.</td></tr>
+</table>
+<p class="muted">Checkpoints are written as you go, which is what makes <code>--resume</code> and crash-recovery possible. To start fully fresh you delete the dataset directory. Deep dive: <a class="ext" href="https://huggingface.co/docs/lerobot/lerobot-dataset-v3">LeRobotDataset v3</a>.</p>
+
+<!-- ============================================================= -->
+<h2 id="annotate">10 · Annotation (tasks &amp; labels)</h2>
+<p>In LeRobot, the primary "annotation" is the <strong>task / language instruction</strong> attached to frames — that's what conditions language-driven policies (SmolVLA, Pi0, GR00T, etc.).</p>
+<h4>At record time</h4>
+<p><code>--dataset.single_task="..."</code> labels every frame of the session with one instruction (stored in the <code>task</code> field of each frame, see §7 step 5). One session → one task.</p>
+<h4>After the fact — relabel with <code>edit-dataset</code></h4>
+<p>Use the <code>modify_tasks</code> operation to fix or diversify labels (this edits <strong>in place</strong>):</p>
+<pre><code><span class="tok-c"># set ONE task for the whole dataset</span>
+<span class="tok-k">lerobot-edit-dataset</span> <span class="tok-f">--repo_id</span> <span class="tok-s">user/ds</span> \
+  <span class="tok-f">--operation.type</span> <span class="tok-s">modify_tasks</span> \
+  <span class="tok-f">--operation.new_task</span> <span class="tok-s">"Pick up the cube and place it in the box"</span>
+
+<span class="tok-c"># different tasks per episode</span>
+<span class="tok-k">lerobot-edit-dataset</span> <span class="tok-f">--repo_id</span> <span class="tok-s">user/ds</span> \
+  <span class="tok-f">--operation.type</span> <span class="tok-s">modify_tasks</span> \
+  <span class="tok-f">--operation.episode_tasks</span> <span class="tok-s">'{"0":"Task A","1":"Task B","2":"Task A"}'</span></code></pre>
+<p>Other "metadata annotation": <code>--dataset.tags</code> adds Hub card tags; <code>--dataset.single_task</code> doubles as the human-readable description.</p>
+
+<!-- ============================================================= -->
+<h2 id="clean">11 · Cleaning &amp; editing — <code>lerobot-edit-dataset</code></h2>
+<p>File: <code>src/lerobot/scripts/lerobot_edit_dataset.py</code>. This is your dataset surgery toolkit. You pick one <code>--operation.type</code>. Output policy:</p>
+<div class="card">
+<strong>Where does the result go?</strong> Set <code>--new_repo_id</code> and/or <code>--new_root</code> to write a <em>new</em> dataset. If you point output at the same place as input, it's an <strong>in-place</strong> edit and the tool first makes a <code>_old</code> backup automatically. Add <code>--push_to_hub true</code> to upload the result.
+</div>
+<table>
+<tr><th>Operation</th><th>What it does</th><th>Key args</th></tr>
+<tr><td><code>delete_episodes</code></td><td>Drop bad takes (the most common cleaning step).</td><td><code>--operation.episode_indices "[0,2,5]"</code></td></tr>
+<tr><td><code>split</code></td><td>Split into train/val/test by fraction or by explicit episode lists.</td><td><code>--operation.splits '{"train":0.8,"val":0.2}'</code></td></tr>
+<tr><td><code>merge</code></td><td>Combine several datasets into one (e.g. many recording sessions).</td><td><code>--new_repo_id user/all --operation.repo_ids "['a','b']"</code></td></tr>
+<tr><td><code>remove_feature</code></td><td>Drop a column/camera you no longer want.</td><td><code>--operation.feature_names "['observation.image']"</code></td></tr>
+<tr><td><code>modify_tasks</code></td><td>Relabel tasks (see §10). In-place.</td><td><code>--operation.new_task / --operation.episode_tasks</code></td></tr>
+<tr><td><code>convert_image_to_video</code></td><td>Turn a PNG image dataset into a compact MP4 video dataset.</td><td><code>--operation.camera_encoder.*</code>, <code>--operation.num_workers</code></td></tr>
+<tr><td><code>recompute_stats</code></td><td>Rebuild normalization statistics (e.g. after deleting/merging, or for relative actions).</td><td><code>--operation.relative_action</code>, <code>--operation.overwrite</code></td></tr>
+<tr><td><code>reencode_videos</code></td><td>Re-encode all videos with new codec/quality settings.</td><td><code>--operation.camera_encoder.vcodec h264 --operation.crf 23</code></td></tr>
+<tr><td><code>info</code></td><td>Print episodes/frames/tasks/fps/size (and optionally the full feature schema).</td><td><code>--operation.show_features true</code></td></tr>
+</table>
+<h4>Typical cleaning flow</h4>
+<pre><code><span class="tok-c"># 1) see what you have</span>
+<span class="tok-k">lerobot-edit-dataset</span> <span class="tok-f">--repo_id</span> <span class="tok-s">user/ds</span> <span class="tok-f">--operation.type</span> <span class="tok-s">info</span> <span class="tok-f">--operation.show_features</span> <span class="tok-s">true</span>
+
+<span class="tok-c"># 2) drop the bad episodes you spotted while visualizing</span>
+<span class="tok-k">lerobot-edit-dataset</span> <span class="tok-f">--repo_id</span> <span class="tok-s">user/ds</span> \
+  <span class="tok-f">--operation.type</span> <span class="tok-s">delete_episodes</span> <span class="tok-f">--operation.episode_indices</span> <span class="tok-s">"[3,7,12]"</span>
+
+<span class="tok-c"># 3) recompute stats so training normalizes correctly</span>
+<span class="tok-k">lerobot-edit-dataset</span> <span class="tok-f">--repo_id</span> <span class="tok-s">user/ds</span> \
+  <span class="tok-f">--operation.type</span> <span class="tok-s">recompute_stats</span> <span class="tok-f">--operation.overwrite</span> <span class="tok-s">true</span>
+
+<span class="tok-c"># 4) split for training</span>
+<span class="tok-k">lerobot-edit-dataset</span> <span class="tok-f">--repo_id</span> <span class="tok-s">user/ds</span> \
+  <span class="tok-f">--operation.type</span> <span class="tok-s">split</span> <span class="tok-f">--operation.splits</span> <span class="tok-s">'{"train":0.9,"val":0.1}'</span></code></pre>
+<div class="warn"><code>modify_tasks</code>, in-place <code>recompute_stats</code>/<code>reencode_videos</code> overwrite the original (with a <code>_old</code> backup). Prefer <code>--new_repo_id</code> when in doubt.</div>
+
+<!-- ============================================================= -->
+<h2 id="replay">12 · Replay — <code>lerobot-replay</code></h2>
+<p>File: <code>src/lerobot/scripts/lerobot_replay.py</code>. This is the "reply" you were thinking of. It <strong>re-executes the recorded actions of one episode</strong> on the robot — no policy, no teleop. Great for checking whether your robot reproduces the motion (repeatability) and whether a dataset transfers to another arm of the same model.</p>
+<pre><code><span class="tok-k">lerobot-replay</span> \
+  <span class="tok-f">--robot.type</span>=<span class="tok-s">so101_follower</span> \
+  <span class="tok-f">--robot.port</span>=<span class="tok-s">/dev/tty.usbmodem...1541</span> \
+  <span class="tok-f">--robot.id</span>=<span class="tok-s">my_follower</span> \
+  <span class="tok-f">--dataset.repo_id</span>=<span class="tok-s">user/record-test</span> \
+  <span class="tok-f">--dataset.episode</span>=<span class="tok-s">0</span>        <span class="tok-c"># which episode to replay</span></code></pre>
+<h4>How it works (it's tiny)</h4>
+<ol class="steps">
+<li class="step">Load the dataset for just that <code>episode</code>; pull the <code>action</code> column for every frame.</li>
+<li class="step">Connect the robot. For each frame: rebuild the action dict from <code>features["action"]["names"]</code>, pass it through the default <code>robot_action_processor</code>, and <code>robot.send_action(...)</code>.</li>
+<li class="step"><code>precise_sleep</code> to hold the dataset's fps. Disconnect at the end.</li>
+</ol>
+<div class="tip">Replay only sends actions; it doesn't read your live observation to adjust. Make sure the scene starts where the episode started, and keep clear — the arm moves on its own.</div>
+
+<!-- ============================================================= -->
+<h2 id="viz">13 · Visualize the dataset</h2>
+<p>Two ways to actually <em>see</em> what you recorded (and decide what to delete in §11):</p>
+<ul>
+<li><strong>Locally:</strong> <code>lerobot-dataset-viz</code> (the <code>lerobot.scripts.lerobot_dataset_viz</code> entry point) opens a Rerun view of frames, states, and actions.</li>
+<li><strong>Online:</strong> if you pushed to the Hub, open the <a class="ext" href="https://huggingface.co/spaces/lerobot/visualize_dataset">visualize_dataset Space</a> with your <code>repo_id</code>.</li>
+<li><strong>Live during recording:</strong> <code>--display_data=true</code> streams everything to Rerun as you go.</li>
+</ul>
+
+<!-- ============================================================= -->
+<h2 id="more">14 · "More more more" — policy rollout &amp; its recording modes</h2>
+<p>This is the newer capability you heard about. It lives in a <em>separate</em> command, <code>lerobot-rollout</code> (file <code>src/lerobot/scripts/lerobot_rollout.py</code>), because it runs a <strong>trained policy</strong> on the robot. Crucially, several of its <strong>strategies record data while the policy runs</strong> — so you can grow your dataset from deployment, not just from hand-teleoperation.</p>
+<table>
+<tr><th><code>--strategy.type</code></th><th>Records?</th><th>What it's for</th></tr>
+<tr><td><code>base</code></td><td>No</td><td>Pure autonomous rollout — quick evaluation of a policy.</td></tr>
+<tr><td><code>sentry</code></td><td>Yes, continuous</td><td>Long unattended runs; auto-uploads every N episodes (<code>--strategy.upload_every_n_episodes</code>).</td></tr>
+<tr><td><code>highlight</code></td><td>Yes, on demand</td><td>Keeps a rolling <strong>ring buffer</strong> (<code>--strategy.ring_buffer_seconds=30</code>); press <span class="kbd">s</span> to save the last N seconds, <span class="kbd">h</span> to push. Capture only the interesting moments.</td></tr>
+<tr><td><code>dagger</code></td><td>Yes, corrections</td><td>Human-in-the-loop (<strong>DAgger / RaC</strong>): policy drives, you take over to correct; those corrections are recorded to improve the next round.</td></tr>
+<tr><td><code>episodic</code></td><td>Yes, episodes</td><td>Episode-oriented recording with reset phases — like <code>record</code>, but the <em>policy</em> generates the actions.</td></tr>
+</table>
+<h4>Inference backends</h4>
+<table>
+<tr><th><code>--inference.type</code></th><th>Meaning</th></tr>
+<tr><td><code>sync</code></td><td>One policy call per control tick (default).</td></tr>
+<tr><td><code>rtc</code></td><td><strong>Real-Time Chunking</strong> — for slow VLAs (Pi0, Pi0.5, SmolVLA): the policy emits action <em>chunks</em> and they're executed smoothly while the next chunk is computed. Tunables like <code>--inference.rtc.execution_horizon</code>.</td></tr>
+</table>
+<h4>Real per-strategy sub-flags <span class="muted">(verbatim from <code>lerobot-rollout --help</code>)</span></h4>
+<pre><code>--strategy.type {base,sentry,highlight,episodic,dagger}
+--inference.type {sync,rtc}
+
+sentry:    --strategy.upload_every_n_episodes int
+           --strategy.target_video_file_size_mb [int]   # rotate episodes by size
+highlight: --strategy.ring_buffer_seconds float
+           --strategy.ring_buffer_max_memory_mb int
+           --strategy.save_key str / --strategy.push_key str   # default s / h
+episodic:  --strategy.reset_to_initial_position bool
+           --strategy.smooth_leader_to_follower_handover bool
+dagger:    --strategy.num_episodes [int]                # correction episodes
+           --strategy.record_autonomous bool
+           --strategy.upload_every_n_episodes int
+           --strategy.input_device str                  # keyboard | pedal
+           --strategy.keyboard.{pause_resume,correction,upload} str
+           --strategy.pedal.{device_path,pause_resume,correction,upload}
+rtc:       --inference.rtc.execution_horizon int
+           --inference.rtc.max_guidance_weight float
+           --inference.rtc.prefix_attention_schedule {LINEAR,...}</code></pre>
+<div class="note"><strong>Mental model:</strong> <code>record</code> = <em>you</em> generate data. <code>rollout</code> = <em>the policy</em> acts, and (in sentry/highlight/dagger/episodic) optionally records. Both write the same LeRobotDataset format, so cleaning/replay/visualize tools work on either.</div>
+<pre><code><span class="tok-c"># Example: run Pi0 with RTC and record continuously, uploading every 5 episodes</span>
+<span class="tok-k">lerobot-rollout</span> \
+  <span class="tok-f">--strategy.type</span>=<span class="tok-s">sentry</span> <span class="tok-f">--strategy.upload_every_n_episodes</span>=<span class="tok-s">5</span> \
+  <span class="tok-f">--policy.path</span>=<span class="tok-s">lerobot/pi0_base</span> <span class="tok-f">--inference.type</span>=<span class="tok-s">rtc</span> \
+  <span class="tok-f">--robot.type</span>=<span class="tok-s">so100_follower</span> <span class="tok-f">--robot.port</span>=<span class="tok-s">/dev/ttyACM0</span> \
+  <span class="tok-f">--dataset.repo_id</span>=<span class="tok-s">user/rollout_sentry_data</span> \
+  <span class="tok-f">--dataset.single_task</span>=<span class="tok-s">"patrol"</span> <span class="tok-f">--duration</span>=<span class="tok-s">3600</span></code></pre>
+
+<!-- ============================================================= -->
+<h2 id="tips">15 · Tips for gathering good data</h2>
+<ul>
+<li><strong>Start simple:</strong> grasp an object at a few locations, place it in a bin. ≥50 episodes, ~10 per location, fixed cameras, consistent behavior.</li>
+<li><strong>The camera test:</strong> you should be able to do the task yourself looking <em>only</em> at the camera feeds. If you can't, the policy can't either.</li>
+<li><strong>Add variation gradually:</strong> only after reliable grasping — new locations, techniques, camera angles. Too much variation too soon hurts.</li>
+<li><strong>Watch the fps warning.</strong> If the loop logs "running slower than target FPS", reduce camera resolution/fps, enable <code>--dataset.streaming_encoding</code>, or tune image-writer threads.</li>
+<li><strong>Re-record liberally</strong> with <span class="kbd">←</span> — a clean dataset beats a big messy one. Delete the rest later with <code>edit-dataset</code>.</li>
+<li><a class="ext" href="https://huggingface.co/blog/lerobot-datasets#what-makes-a-good-dataset">HF blog: what makes a good dataset</a>.</li>
+</ul>
+
+<!-- ============================================================= -->
+<h2 id="cheat">16 · Cheat sheet &amp; the exact <code>--help</code> command</h2>
+<h4>Run the real help yourself (conda <code>lerobot</code> env)</h4>
+<pre><code><span class="tok-c"># activate the env once...</span>
+<span class="tok-k">conda activate</span> lerobot
+<span class="tok-c"># ...then run any tool's help (pipe to less — record/rollout are long):</span>
+<span class="tok-k">python</span> -m lerobot.scripts.lerobot_record       --help | less
+<span class="tok-k">python</span> -m lerobot.scripts.lerobot_replay       --help | less
+<span class="tok-k">python</span> -m lerobot.scripts.lerobot_edit_dataset --help | less
+<span class="tok-k">python</span> -m lerobot.scripts.lerobot_rollout      --help | less
+
+<span class="tok-c"># or call the python directly without activating:</span>
+/opt/homebrew/Caskroom/miniconda/base/envs/lerobot/bin/python \
+    -m lerobot.scripts.lerobot_record --help
+
+<span class="tok-c"># the installed console scripts also work inside the env:</span>
+lerobot-record --help</code></pre>
+<p class="muted">The complete dumps are already saved on your Desktop: <code>lerobot-record--help.txt</code>, <code>lerobot-replay--help.txt</code>, <code>lerobot-edit-dataset--help.txt</code>, <code>lerobot-rollout--help.txt</code>.</p>
+<h4>One-liners</h4>
+<table>
+<tr><th>Goal</th><th>Command</th></tr>
+<tr><td>Record 5 episodes</td><td><code>lerobot-record --robot.* --teleop.* --dataset.repo_id=u/ds --dataset.num_episodes=5 --dataset.single_task="..."</code></td></tr>
+<tr><td>Add more episodes later</td><td><code>… --resume=true --dataset.root=LOCAL_PATH --dataset.num_episodes=N_MORE</code></td></tr>
+<tr><td>Keep it local (no upload)</td><td><code>--dataset.push_to_hub=false</code></td></tr>
+<tr><td>Replay episode 0</td><td><code>lerobot-replay --robot.* --dataset.repo_id=u/ds --dataset.episode=0</code></td></tr>
+<tr><td>Inspect</td><td><code>lerobot-edit-dataset --repo_id u/ds --operation.type info --operation.show_features true</code></td></tr>
+<tr><td>Delete bad episodes</td><td><code>lerobot-edit-dataset --repo_id u/ds --operation.type delete_episodes --operation.episode_indices "[…]"</code></td></tr>
+<tr><td>Relabel task</td><td><code>lerobot-edit-dataset --repo_id u/ds --operation.type modify_tasks --operation.new_task "..."</code></td></tr>
+<tr><td>Visualize</td><td><code>lerobot-dataset-viz …</code> &nbsp;or the HF Space</td></tr>
+<tr><td>Run a policy + record</td><td><code>lerobot-rollout --strategy.type=episodic --policy.path=… --robot.* --teleop.* --dataset.*</code></td></tr>
+</table>
+
+<div class="footer">
+Sources (this repo): <code>src/lerobot/scripts/lerobot_record.py</code>, <code>lerobot_replay.py</code>, <code>lerobot_edit_dataset.py</code>, <code>lerobot_rollout.py</code>, <code>src/lerobot/configs/dataset.py</code>, <code>src/lerobot/common/control_utils.py</code>, and <code>docs/source/il_robots.mdx</code>.<br>
+To get a PDF: open this file in a browser → <em>Print</em> → <em>Save as PDF</em> (dark theme auto-switches to a clean light theme when printing).
+</div>
+</main>
+</div>
+</body>
+</html>

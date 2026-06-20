@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -293,7 +294,9 @@ class UnitreeG1(Robot):
         if self.config.is_simulation:
             from lerobot.envs import make_env
 
-            self._ChannelFactoryInitialize(0, "lo")
+            # Loopback interface name differs by OS: macOS uses "lo0", Linux uses "lo".
+            loopback_iface = "lo0" if sys.platform == "darwin" else "lo"
+            self._ChannelFactoryInitialize(0, loopback_iface)
             self._env_wrapper = make_env("lerobot/unitree-g1-mujoco", trust_remote_code=True)
             # Extract the actual gym env from the dict structure
             self.sim_env = self._env_wrapper["hub_env"][0].envs[0]

@@ -148,6 +148,12 @@ class RobotClientConfig:
         default=False, metadata={"help": "Visualize the action queue size"}
     )
 
+    # Optional remap of robot observation keys -> policy feature keys (e.g. running a base
+    # checkpoint whose camera names differ from the robot's). Applied server-side before the
+    # policy's image-feature lookup. Example:
+    #   --remap '{observation.images.left_wrist_left: observation.images.camera1}'
+    remap: dict[str, str] = field(default_factory=dict, metadata={"help": "Observation key remap"})
+
     @property
     def environment_dt(self) -> float:
         """Environment time step, in seconds"""
